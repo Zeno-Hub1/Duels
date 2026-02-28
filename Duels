@@ -1,0 +1,240 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local char, hrp, hum
+
+local Config = {
+    Speed = false, SpeedVal = 120,
+    GravityVal = 138,
+    Spin = false, SpinVal = 50,
+    HopPower = 28,
+    AntiRagdoll = true,
+    AutoLeft = false,
+    AutoRight = false,
+    StealRadius = 15, 
+    StealTime = 3,
+    StealSpeed = 1, 
+    Unwalk = false
+}
+
+local currentStealProgress = 0
+local minimized = false
+
+-- [[ UTILS ]]
+local function syncChar()
+    char = player.Character or player.CharacterAdded:Wait()
+    hrp = char:WaitForChild("HumanoidRootPart", 5)
+    hum = char:WaitForChild("Humanoid", 5)
+    if Config.AntiRagdoll and hum then
+        hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+    end
+end
+syncChar()
+
+local function getGoal(side)
+    for _, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") and (v.Name:lower():find("goal") or v.Name:lower():find("stash")) then
+            if side == "Left" and v.Position.X > 0 then return v end
+            if side == "Right" and v.Position.X < 0 then return v end
+        end
+    end
+    return nil
+end
+
+-- [[ UI CONSTRUCTION ]]
+local sg = Instance.new("ScreenGui", player.PlayerGui)
+sg.Name = "ZenoRefined"
+sg.ResetOnSpawn = false
+
+local main = Instance.new("Frame", sg)
+main.Size = UDim2.fromOffset(440, 420)
+main.Position = UDim2.new(0.5, -220, 0.5, -210)
+main.BackgroundColor3 = Color3.fromRGB(10, 0, 0)
+main.BorderSizePixel = 0
+Instance.new("UICorner", main)
+local stroke = Instance.new("UIStroke", main)
+stroke.Color = Color3.fromRGB(200, 0, 0)
+stroke.Thickness = 1.5
+
+-- Header
+local title = Instance.new("TextLabel", main)
+title.Size = UDim2.new(1, -80, 0, 40)
+title.Position = UDim2.fromOffset(12, 0)
+title.Text = "ZENO DUELS"
+title.TextColor3 = Color3.fromRGB(255, 0, 0)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 14
+title.BackgroundTransparency = 1
+title.TextXAlignment = Enum.TextXAlignment.Left
+
+local minBtn = Instance.new("TextButton", main)
+minBtn.Size = UDim2.fromOffset(30, 25)
+minBtn.Position = UDim2.new(1, -40, 0, 7)
+minBtn.BackgroundColor3 = Color3.fromRGB(30, 0, 0)
+minBtn.Text = "-"
+minBtn.TextColor3 = Color3.new(1,1,1)
+Instance.new("UICorner", minBtn)
+
+local container = Instance.new("Frame", main)
+container.Size = UDim2.new(1, -20, 1, -60)
+container.Position = UDim2.fromOffset(10, 45)
+container.BackgroundTransparency = 1
+
+local grid = Instance.new("UIGridLayout", container)
+grid.CellSize = UDim2.new(0.485, 0, 0, 38)
+grid.CellPadding = UDim2.new(0.03, 0, 0.015, 0)
+
+-- [[ MINIMIZE LOGIC ]]
+minBtn.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    container.Visible = not minimized
+    main:TweenSize(minimized and UDim2.fromOffset(440, 40) or UDim2.fromOffset(440, 420), "Out", "Quad", 0.3, true)
+    minBtn.Text = minimized and "+" or "-"
+end)
+
+-- [[ BUILDER FUNCTIONS ]]
+local function createAbility(name, configKey)
+    local f = Instance.new("Frame", container)
+    f.BackgroundColor3 = Color3.fromRGB(20, 5, 5)
+    Instance.new("UICorner", f)
+    Instance.new("UIStroke", f).Color = Color3.fromRGB(80, 0, 0)
+
+    local lbl = Instance.new("TextLabel", f)
+    lbl.Size = UDim2.new(0.65, 0, 1, 0)
+    lbl.Position = UDim2.fromOffset(8, 0)
+    lbl.Text = name
+    lbl.TextColor3 = Color3.fromRGB(220, 0, 0)
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 8
+    lbl.BackgroundTransparency = 1
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local togg = Instance.new("TextButton", f)
+    togg.Size = UDim2.fromOffset(30, 14)
+    togg.Position = UDim2.new(1, -38, 0.5, -7)
+    togg.BackgroundColor3 = Config[configKey] and Color3.fromRGB(255, 0, 0) or Color3.fromRGB(40, 20, 20)
+    togg.Text = ""
+    Instance.new("UICorner", togg).CornerRadius = UDim.new(1, 0)
+    
+    togg.MouseButton1Click:Connect(function()
+        Config[configKey] = not Config[configKey]
+        togg.BackgroundColor3 = Config[configKey] and Color3.fromRGB(255, 0, 0) or Color3.fromRGB(40, 20, 20)
+    end)
+end
+
+local function createAdjuster(name, valKey, min, max)
+    local f = Instance.new("Frame", container)
+    f.BackgroundColor3 = Color3.fromRGB(20, 5, 5)
+    Instance.new("UICorner", f)
+    Instance.new("UIStroke", f).Color = Color3.fromRGB(80, 0, 0)
+
+    local lbl = Instance.new("TextLabel", f)
+    lbl.Size = UDim2.new(0.5, 0, 0, 15)
+    lbl.Position = UDim2.fromOffset(8, 2)
+    lbl.Text = name
+    lbl.TextColor3 = Color3.fromRGB(200, 0, 0)
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 7.5
+    lbl.BackgroundTransparency = 1
+    lbl.TextXAlignment = Enum.TextXAlignment.Left
+
+    local valLbl = Instance.new("TextLabel", f)
+    valLbl.Size = UDim2.new(0.4, 0, 0, 15)
+    valLbl.Position = UDim2.new(1, -45, 0, 2)
+    valLbl.Text = tostring(Config[valKey])
+    valLbl.TextColor3 = Color3.new(1, 1, 1)
+    valLbl.Font = Enum.Font.GothamBold
+    valLbl.TextSize = 8
+    valLbl.BackgroundTransparency = 1
+    valLbl.TextXAlignment = Enum.TextXAlignment.Right
+
+    local bar = Instance.new("Frame", f)
+    bar.Size = UDim2.new(0.85, 0, 0, 3)
+    bar.Position = UDim2.new(0.075, 0, 0.75, 0)
+    bar.BackgroundColor3 = Color3.fromRGB(40, 20, 20)
+    
+    local fill = Instance.new("Frame", bar)
+    fill.Size = UDim2.new((Config[valKey]-min)/(max-min), 0, 1, 0)
+    fill.BackgroundColor3 = Color3.fromRGB(255, 0, 0)
+    
+    local btn = Instance.new("TextButton", bar)
+    btn.Size = UDim2.new(1, 0, 4, 0)
+    btn.Position = UDim2.new(0, 0, -1.5, 0)
+    btn.BackgroundTransparency = 1
+    btn.Text = ""
+
+    btn.MouseButton1Down:Connect(function()
+        local move; move = UIS.InputChanged:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseMovement then
+                local perc = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
+                fill.Size = UDim2.new(perc, 0, 1, 0)
+                local val = math.floor(min + (perc * (max - min)))
+                Config[valKey] = val
+                valLbl.Text = tostring(val)
+                if valKey == "GravityVal" then workspace.Gravity = val end
+            end
+        end)
+        local endC; endC = UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then move:Disconnect(); endC:Disconnect() end end)
+    end)
+end
+
+-- [[ INTERFACE ]]
+createAbility("SPEED BOOST", "Speed")
+createAbility("ANTI RAGDOLL", "AntiRagdoll")
+createAdjuster("BOOST SPEED", "SpeedVal", 16, 500)
+createAdjuster("GRAVITY", "GravityVal", 0, 200)
+createAbility("AUTO PLAY L", "AutoLeft")
+createAbility("AUTO PLAY R", "AutoRight")
+createAbility("AUTO GRAB", "AutoGrab")
+createAbility("UNWALK", "Unwalk")
+createAdjuster("HOP POWER", "HopPower", 10, 100)
+createAdjuster("STEAL RADIUS", "StealRadius", 5, 100) 
+createAdjuster("STEAL SPEED", "StealSpeed", 1, 25)    
+createAdjuster("STEAL TIME", "StealTime", 1, 15)
+
+-- [[ CORE LOGIC ]]
+RunService.Heartbeat:Connect(function(dt)
+    if not hum or not hrp then return end
+    
+    local currentGoal = nil
+    if Config.AutoLeft then currentGoal = getGoal("Left") end
+    if Config.AutoRight then currentGoal = getGoal("Right") end
+
+    if currentGoal then
+        local targetPos = currentGoal.Position
+        local distance = (targetPos - hrp.Position).Magnitude
+        
+        if distance > Config.StealRadius then
+            local direction = (targetPos - hrp.Position).Unit
+            hrp.CFrame = hrp.CFrame + (direction * (Config.SpeedVal / 100))
+            currentStealProgress = 0
+        else
+            currentStealProgress = math.clamp(currentStealProgress + (dt * Config.StealSpeed), 0, Config.StealTime)
+            if currentStealProgress >= Config.StealTime then
+                currentStealProgress = 0 
+            end
+        end
+    end
+
+    -- Speed Hack (Safe version - no dying)
+    if not currentGoal and Config.Speed and hum.MoveDirection.Magnitude > 0 then
+        hrp.CFrame = hrp.CFrame + (hum.MoveDirection * (Config.SpeedVal / 100))
+    end
+end)
+
+-- Draggable Function
+local function drag(obj)
+    local d, ds, sp
+    obj.InputBegan:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then d = true; ds = i.Position; sp = obj.Position end end)
+    UIS.InputChanged:Connect(function(i) if d and i.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = i.Position - ds
+        obj.Position = UDim2.new(sp.X.Scale, sp.X.Offset + delta.X, sp.Y.Scale, sp.Y.Offset + delta.Y)
+    end end)
+    UIS.InputEnded:Connect(function(i) if i.UserInputType == Enum.UserInputType.MouseButton1 then d = false end end)
+end
+
+drag(main)
+player.CharacterAdded:Connect(syncChar)
